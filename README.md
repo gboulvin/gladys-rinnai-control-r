@@ -1,12 +1,8 @@
 # Rinnai Control-R
 
-Chauffe-eau instantanés Rinnai
-
-_Intégration Rinnai Control-R pour Gladys Assistant._
+Control your Rinnai Control-R tankless water heaters from Gladys, through the Rinnai cloud (sign in with your Rinnai app account; United States and Canada).
 
 An external integration for [Gladys Assistant](https://gladysassistant.com), built with the official SDK [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js) (`^0.16.1`), from the [official JavaScript template](https://github.com/GladysAssistant/integration-template-js).
-
-> Status: in development. Follow the progress in the [issues](https://github.com/gboulvin/gladys-rinnai-control-r/issues).
 
 ## Install
 

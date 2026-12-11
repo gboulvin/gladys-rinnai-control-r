@@ -1,152 +1,154 @@
 // -----------------------------------------------------------------------------
 // Dashboard widgets (SDK v0.14+, Gladys 5.1+).
 //
-// A widget puts the integration's own data on the Gladys dashboard without a
-// dedicated core widget. The manifest `widgets` field declares its identity
-// (key, label, icon, optional per-instance `settings`); at runtime the
-// integration returns a DECLARATIVE content — `text`, `value`, `gauge`,
-// `status`, `chart`, `card-list`, `image`, `button` — that the core renders
-// with its own theme, dark mode and translations. No HTML, no CSS.
-//
-// Each entry of WIDGETS is keyed by the widget `key` and exposes:
-//   - get(gladys, { settings, language, units, config }): the content,
-//     registered by index.js with `gladys.onWidgetGet(key, ...)`;
-//   - action(gladys, { actionKey, params, settings, config }) (optional): a
-//     tapped `button` carrying an `action`, registered with
-//     `gladys.onWidgetAction`.
-//
-// Check your contents in the tests with `validateWidgetContent` (exported by
-// the SDK, see test/widgets.test.js), or run with DEBUG=gladys-integration-sdk
-// to have the SDK log every violation of the vocabulary and the budget.
+// The manifest `widgets` field declares the identity (key, label, icon); at
+// runtime the integration returns a DECLARATIVE content that the core renders
+// with its own theme and translations. Each WIDGETS entry exposes:
+//   - get(gladys, { settings, language, units, service }): the content;
+//   - action(gladys, { actionKey, params, settings, service }): a tapped button.
 // -----------------------------------------------------------------------------
 
-import {
-  createLogger,
-  DEVICE_FEATURE_CATEGORIES,
-  DEVICE_TRANSPORTS,
-  WIDGET_COLORS,
-} from '@gladysassistant/integration-sdk';
-import { identifyDevice } from './devices/index.js';
-import { weatherStation } from './devices/weatherStation.js';
-import { plug } from './devices/plug.js';
-import { light } from './devices/light.js';
+import { createLogger, WIDGET_COLORS } from '@gladysassistant/integration-sdk';
+import { FEATURE, heaterIds } from './devices/waterHeater.js';
 
 const logger = createLogger({ name: 'widgets' });
 
-// Widget key, as declared in the manifest `widgets` field.
-export const DEMO_STATUS_WIDGET = 'demo_status';
+export const HEATERS_WIDGET = 'water_heaters';
 
-// Keys of the `button` actions the demo_status content declares.
-const DEMO_STATUS_ACTIONS = { IDENTIFY_LIGHT: 'identify_light' };
+// Action keys are unique within a content: one recirculate_<n> per heater.
+const ACTIONS = { RECIRCULATE: 'recirculate', REFRESH: 'refresh' };
 
-// How the plug transport reads in the status list.
-const TRANSPORT_STATUS = {
-  [DEVICE_TRANSPORTS.LOCAL]: { value: { en: 'Local', fr: 'Locale' }, color: WIDGET_COLORS.SUCCESS },
-  [DEVICE_TRANSPORTS.CLOUD]: { value: { en: 'Cloud', fr: 'Cloud' }, color: WIDGET_COLORS.INFO },
-  [DEVICE_TRANSPORTS.UNREACHABLE]: {
-    value: { en: 'Unreachable', fr: 'Injoignable' },
-    color: WIDGET_COLORS.DANGER,
+// The budget of a widget content: 4 buttons, 6 tiles, 10 status rows.
+const MAX_HEATERS = 3;
+
+const TEXTS = {
+  heating: { en: 'Heating', fr: 'Chauffe', de: 'Heizt', es: 'Calentando' },
+  idle: { en: 'Idle', fr: 'Au repos', de: 'Bereit', es: 'En reposo' },
+  off: { en: 'Off', fr: 'Éteint', de: 'Aus', es: 'Apagado' },
+  limescale: {
+    en: 'Descaling needed',
+    fr: 'Détartrage requis',
+    de: 'Entkalkung nötig',
+    es: 'Requiere desincrustar',
+  },
+  refresh: { en: 'Refresh', fr: 'Actualiser', de: 'Aktualisieren', es: 'Actualizar' },
+  notConfigured: {
+    en: 'Fill in your Rinnai account in the integration settings.',
+    fr: "Renseignez votre compte Rinnai dans la configuration de l'intégration.",
+    de: 'Tragen Sie Ihr Rinnai-Konto in den Einstellungen der Integration ein.',
+    es: 'Introduzca su cuenta Rinnai en la configuración de la integración.',
+  },
+  noHeater: {
+    en: 'No water heater found on this Rinnai account.',
+    fr: 'Aucun chauffe-eau trouvé sur ce compte Rinnai.',
+    de: 'Kein Warmwasserbereiter in diesem Rinnai-Konto gefunden.',
+    es: 'No se encontró ningún calentador en esta cuenta Rinnai.',
   },
 };
 
-// A live tile references a feature by its external_id: read it from the
-// discovery payload itself, so the widget and the device never disagree.
-function featureExternalId(gladys, config, blueprint, category) {
-  const device = blueprint.buildDevice(gladys, config);
-  return device.features.find((feature) => feature.category === category).external_id;
-}
+const recirculateLabel = (name) => ({
+  en: `Recirculate ${name}`.slice(0, 24),
+  fr: `Recircul. ${name}`.slice(0, 24),
+  de: `Zirkul. ${name}`.slice(0, 24),
+  es: `Recircul. ${name}`.slice(0, 24),
+});
 
-function plugConnectionStatus(gladys, config) {
-  const { transport, degraded } = plug.transport(gladys, config);
-  const { value, color } = TRANSPORT_STATUS[transport];
-  if (degraded) {
-    return {
-      value: { en: `${value.en} (degraded mode)`, fr: `${value.fr} (mode dégradé)` },
-      color: WIDGET_COLORS.WARNING,
-    };
+function statusOf(heater) {
+  if (!heater.operationEnabled) {
+    return { value: TEXTS.off, color: WIDGET_COLORS.NEUTRAL };
   }
-  return { value, color };
+  return heater.heating
+    ? { value: TEXTS.heating, color: WIDGET_COLORS.WARNING }
+    : { value: TEXTS.idle, color: WIDGET_COLORS.SUCCESS };
 }
 
 export const WIDGETS = {
-  [DEMO_STATUS_WIDGET]: {
-    // `settings` holds the per-instance values of the declared `settings`
-    // (none here); `language` and `units` are those of the user viewing the
-    // dashboard, for the values you format yourself. Multi-language objects
-    // (`{ en, fr }`) are picked by the core, like everywhere else.
-    async get(gladys, { config }) {
-      logger.debug(`onWidgetGet <- ${DEMO_STATUS_WIDGET}`);
+  [HEATERS_WIDGET]: {
+    async get(gladys, { service }) {
+      logger.debug(`onWidgetGet <- ${HEATERS_WIDGET}`);
+      if (!service.configured) {
+        return { components: [{ type: 'text', text: TEXTS.notConfigured }] };
+      }
+      const heaters = service.heaters().slice(0, MAX_HEATERS);
+      if (heaters.length === 0) {
+        return { components: [{ type: 'text', text: TEXTS.noHeater }] };
+      }
+      const rows = heaters.map((heater) => ({
+        label: heater.name.slice(0, 40),
+        icon: 'droplet',
+        ...statusOf(heater),
+      }));
+      for (const heater of heaters.filter((h) => h.limeScaleError)) {
+        rows.push({
+          label: heater.name.slice(0, 40),
+          icon: 'alert-triangle',
+          value: TEXTS.limescale,
+          color: WIDGET_COLORS.DANGER,
+        });
+      }
       return {
-        // Reload policy: the computed parts below only change with the
-        // config, and index.js nudges the widget on every (re)connection and
-        // config update (see refreshWidgets) — the TTL is just a safety net.
-        ttl_seconds: 300,
+        // States are polled from the cloud: index.js nudges the widget after
+        // each read, the TTL is the safety net.
+        ttl_seconds: 120,
         components: [
-          // Device-bound tiles: LIVE, they follow the published states over
-          // the core's real-time path. No TTL, no nudge involved.
-          {
+          // Live tiles follow the published states, no TTL involved.
+          ...heaters.map((heater) => ({
             type: 'value',
-            label: { en: 'Temperature', fr: 'Température' },
+            label: heater.name.slice(0, 24),
             icon: 'thermometer',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              weatherStation,
-              DEVICE_FEATURE_CATEGORIES.TEMPERATURE_SENSOR,
-            ),
-          },
-          {
-            type: 'value',
-            label: { en: 'Office plug', fr: 'Prise du bureau' },
-            icon: 'zap',
-            device_feature: featureExternalId(
-              gladys,
-              config,
-              plug,
-              DEVICE_FEATURE_CATEGORIES.ENERGY_SENSOR,
-            ),
-          },
-          // Computed rows: what the integration knows that no device feature
-          // carries. Served from the core cache until the TTL or a nudge.
-          {
-            type: 'status',
-            items: [
-              {
-                label: { en: 'Plug connection', fr: 'Connexion de la prise' },
-                icon: 'wifi',
-                ...plugConnectionStatus(gladys, config),
-              },
-              {
-                label: { en: 'Observed location', fr: 'Position observée' },
-                icon: 'map-pin',
-                value: `${config.latitude.toFixed(2)}, ${config.longitude.toFixed(2)}`,
-                color: WIDGET_COLORS.NEUTRAL,
-              },
-            ],
-          },
+            device_feature: heaterIds(gladys, heater).feature(FEATURE.OUTLET),
+          })),
+          { type: 'status', items: rows },
           // `params` are declared HERE and sent back as-is: the handler never
-          // receives user input (a dashboard can hang on a public wall).
+          // receives user input.
+          ...heaters
+            .filter((heater) => heater.recirculationAvailable)
+            .slice(0, 2)
+            .map((heater, index) => ({
+              type: 'button',
+              label: recirculateLabel(heater.name),
+              icon: 'repeat',
+              style: 'secondary',
+              action: {
+                key: `${ACTIONS.RECIRCULATE}_${index + 1}`,
+                params: { device: heaterIds(gladys, heater).device },
+              },
+            })),
           {
             type: 'button',
-            label: { en: 'Identify the light', fr: 'Identifier la lampe' },
-            icon: 'eye',
+            label: TEXTS.refresh,
+            icon: 'refresh-cw',
             style: 'secondary',
-            action: {
-              key: DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT,
-              params: { device: light.deviceExternalId(gladys) },
-            },
+            action: { key: ACTIONS.REFRESH },
           },
         ],
       };
     },
 
-    // Resolve an optional toast (string or multi-language object, ≤ 200
-    // characters). After a successful action the core drops the cached
-    // content and every open dashboard refetches it: no nudge needed.
-    async action(gladys, { actionKey, params, config }) {
-      logger.info(`onWidgetAction <- ${DEMO_STATUS_WIDGET}.${actionKey}`);
-      if (actionKey === DEMO_STATUS_ACTIONS.IDENTIFY_LIGHT) {
-        return identifyDevice(gladys, params.device, config);
+    // Resolve an optional toast (multi-language object, ≤ 200 characters).
+    async action(gladys, { actionKey, params, service }) {
+      logger.info(`onWidgetAction <- ${HEATERS_WIDGET}.${actionKey}`);
+      if (actionKey.startsWith(`${ACTIONS.RECIRCULATE}_`)) {
+        const heater = service.findHeater(gladys, params.device);
+        if (!heater) {
+          throw new Error('Unknown water heater');
+        }
+        await service.startRecirculation(gladys, heater.id, service.config.recirculation_minutes);
+        return {
+          en: 'Recirculation started.',
+          fr: 'Recirculation lancée.',
+          de: 'Zirkulation gestartet.',
+          es: 'Recirculación iniciada.',
+        };
+      }
+      if (actionKey === ACTIONS.REFRESH) {
+        await service.refresh(gladys, { force: true });
+        return {
+          en: 'Data refreshed.',
+          fr: 'Données actualisées.',
+          de: 'Daten aktualisiert.',
+          es: 'Datos actualizados.',
+        };
       }
       // Throwing acks the action as failed: the message reaches the user.
       throw new Error(`Unknown widget action: ${actionKey}`);
@@ -155,12 +157,9 @@ export const WIDGETS = {
 };
 
 /**
- * Freshness nudge: ask the core to re-pull every widget NOW instead of
- * waiting for the content TTL. Call it when you KNOW a computed content
- * changed (here: the config, which drives the plug transport and the observed
- * location) — and after every (re)connection, since the nudges are
- * fire-and-forget: rate-limited core-side to 1 per 10 s per widget, dropped
- * silently while disconnected.
+ * Freshness nudge: ask the core to re-pull every widget NOW instead of waiting
+ * for the TTL (fire-and-forget, rate-limited core-side, dropped while the
+ * socket is down: also call it after every (re)connection).
  */
 export function refreshWidgets(gladys) {
   for (const key of Object.keys(WIDGETS)) {

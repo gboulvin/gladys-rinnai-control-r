@@ -3,177 +3,453 @@
   "type": "device",
   "name": "Rinnai Control-R",
   "description": {
-    "en": "Chauffe-eau instantanés Rinnai",
-    "fr": "Intégration Rinnai Control-R pour Gladys Assistant.",
-    "de": "Rinnai Control-R-Integration für Gladys Assistant.",
-    "es": "Integración de Rinnai Control-R para Gladys Assistant."
+    "en": "Control Rinnai Control-R tankless water heaters from the Rinnai cloud",
+    "fr": "Pilotez vos chauffe-eau instantanés Rinnai Control-R via le cloud Rinnai",
+    "de": "Rinnai Control-R Durchlauferhitzer über die Rinnai-Cloud steuern",
+    "es": "Controle sus calentadores Rinnai Control-R desde la nube de Rinnai"
   },
   "version": "1.0.0",
   "docker_image": "ghcr.io/gboulvin/gladys-rinnai-control-r:1.0.0",
-  "gladys_version": ">=5.1.0",
+  "gladys_version": ">=5.3.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-rinnai-control-r/main/cover.png",
   "categories": ["climate"],
-  "transports": ["local", "cloud"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
-      "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+      "label": {
+        "en": "Rinnai account",
+        "fr": "Compte Rinnai",
+        "de": "Rinnai-Konto",
+        "es": "Cuenta Rinnai"
       },
-      "links": [
-        {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
-        }
-      ]
+      "description": {
+        "en": "Sign in with the e-mail and password of your Rinnai Control-R app. Your water heaters are found automatically.",
+        "fr": "Connectez-vous avec l'e-mail et le mot de passe de votre application Rinnai Control-R. Vos chauffe-eau sont trouvés automatiquement.",
+        "de": "Melden Sie sich mit E-Mail und Passwort Ihrer Rinnai Control-R App an. Ihre Warmwasserbereiter werden automatisch gefunden.",
+        "es": "Inicie sesión con el correo y la contraseña de su app Rinnai Control-R. Sus calentadores se encuentran automáticamente."
+      }
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "email",
+      "type": "string",
+      "label": {
+        "en": "E-mail",
+        "fr": "E-mail",
+        "de": "E-Mail",
+        "es": "Correo electrónico"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "placeholder": {
+        "en": "you@example.com",
+        "fr": "vous@exemple.fr",
+        "de": "sie@beispiel.de",
+        "es": "usted@ejemplo.es"
+      },
+      "required": true
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "password",
+      "type": "secret",
+      "label": {
+        "en": "Password",
+        "fr": "Mot de passe",
+        "de": "Passwort",
+        "es": "Contraseña"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
+      "required": true
     },
     {
       "key": "poll_frequency",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": {
+        "en": "Refresh interval (s)",
+        "fr": "Intervalle de rafraîchissement (s)",
+        "de": "Aktualisierungsintervall (s)",
+        "es": "Intervalo de actualización (s)"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "How often the Rinnai cloud is read, in seconds (one minute minimum).",
+        "fr": "Fréquence de lecture du cloud Rinnai, en secondes (une minute minimum).",
+        "de": "Wie oft die Rinnai-Cloud gelesen wird, in Sekunden (mindestens eine Minute).",
+        "es": "Frecuencia de lectura de la nube de Rinnai, en segundos (mínimo un minuto)."
       },
       "required": false,
-      "default": 300,
+      "default": 120,
       "min": 60,
       "max": 3600
+    },
+    {
+      "key": "recirculation_minutes",
+      "type": "number",
+      "label": {
+        "en": "Recirculation duration (min)",
+        "fr": "Durée de recirculation (min)",
+        "de": "Zirkulationsdauer (Min.)",
+        "es": "Duración de recirculación (min)"
+      },
+      "description": {
+        "en": "How long the recirculation pump runs when started from Gladys (1 to 60).",
+        "fr": "Durée de marche de la pompe de recirculation lancée depuis Gladys (1 à 60).",
+        "de": "Laufzeit der Zirkulationspumpe, wenn sie von Gladys gestartet wird (1 bis 60).",
+        "es": "Tiempo de marcha de la bomba de recirculación iniciada desde Gladys (1 a 60)."
+      },
+      "required": false,
+      "default": 10,
+      "min": 1,
+      "max": 60
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion",
+        "de": "Verbindung testen",
+        "es": "Probar la conexión"
+      },
+      "timeout_seconds": 60
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "heating_changed",
+      "label": {
+        "en": "Heating started or stopped",
+        "fr": "Chauffe démarrée ou arrêtée",
+        "de": "Heizen gestartet oder beendet",
+        "es": "Calentamiento iniciado o detenido"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A water heater started or stopped heating water (burner on or off).",
+        "fr": "Un chauffe-eau a commencé ou arrêté de chauffer l'eau (brûleur allumé ou éteint).",
+        "de": "Ein Warmwasserbereiter hat begonnen oder aufgehört, Wasser zu heizen (Brenner an oder aus).",
+        "es": "Un calentador empezó o dejó de calentar agua (quemador encendido o apagado)."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "label": {
+            "en": "Water heater",
+            "fr": "Chauffe-eau",
+            "de": "Warmwasserbereiter",
+            "es": "Calentador"
+          }
         },
         {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "key": "state",
+          "type": "select",
+          "label": {
+            "en": "Change",
+            "fr": "Changement",
+            "de": "Änderung",
+            "es": "Cambio"
+          },
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "started",
+              "label": {
+                "en": "Heating started",
+                "fr": "Chauffe démarrée",
+                "de": "Heizen gestartet",
+                "es": "Calentamiento iniciado"
+              }
+            },
+            {
+              "value": "stopped",
+              "label": {
+                "en": "Heating stopped",
+                "fr": "Chauffe arrêtée",
+                "de": "Heizen beendet",
+                "es": "Calentamiento detenido"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "device_name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Water heater name",
+            "fr": "Nom du chauffe-eau",
+            "de": "Name des Warmwasserbereiters",
+            "es": "Nombre del calentador"
+          }
+        },
+        {
+          "key": "state",
+          "type": "string",
+          "label": {
+            "en": "Change (started or stopped)",
+            "fr": "Changement (started ou stopped)",
+            "de": "Änderung (started oder stopped)",
+            "es": "Cambio (started o stopped)"
+          }
+        },
+        {
+          "key": "outlet_temperature",
+          "type": "number",
+          "label": {
+            "en": "Outlet temperature (°C)",
+            "fr": "Température de sortie (°C)",
+            "de": "Auslauftemperatur (°C)",
+            "es": "Temperatura de salida (°C)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "limescale_alert",
+      "label": {
+        "en": "Descaling needed",
+        "fr": "Détartrage requis",
+        "de": "Entkalkung nötig",
+        "es": "Desincrustación necesaria"
+      },
+      "description": {
+        "en": "A water heater reports a limescale error and needs descaling.",
+        "fr": "Un chauffe-eau signale une erreur de calcaire et doit être détartré.",
+        "de": "Ein Warmwasserbereiter meldet einen Kalkfehler und muss entkalkt werden.",
+        "es": "Un calentador indica un error de cal y necesita desincrustarse."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Water heater",
+            "fr": "Chauffe-eau",
+            "de": "Warmwasserbereiter",
+            "es": "Calentador"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "device_name",
+          "type": "string",
+          "label": {
+            "en": "Water heater name",
+            "fr": "Nom du chauffe-eau",
+            "de": "Name des Warmwasserbereiters",
+            "es": "Nombre del calentador"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "set_temperature",
+      "label": {
+        "en": "Set the water temperature",
+        "fr": "Régler la température de l'eau",
+        "de": "Wassertemperatur einstellen",
+        "es": "Ajustar la temperatura del agua"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Set the target hot water temperature of a heater (38 to 60 °C).",
+        "fr": "Règle la température d'eau chaude visée d'un chauffe-eau (38 à 60 °C).",
+        "de": "Stellt die Warmwasser-Solltemperatur eines Geräts ein (38 bis 60 °C).",
+        "es": "Ajusta la temperatura objetivo del agua caliente de un calentador (38 a 60 °C)."
+      },
+      "timeout_seconds": 30,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Water heater",
+            "fr": "Chauffe-eau",
+            "de": "Warmwasserbereiter",
+            "es": "Calentador"
+          },
+          "required": true
+        },
+        {
+          "key": "temperature",
+          "type": "number",
+          "label": {
+            "en": "Temperature (°C)",
+            "fr": "Température (°C)",
+            "de": "Temperatur (°C)",
+            "es": "Temperatura (°C)"
+          },
+          "required": true,
+          "min": 38,
+          "max": 60
+        }
+      ],
+      "outputs": [
+        {
+          "key": "target_temperature",
+          "type": "number",
+          "label": {
+            "en": "Target temperature (°C)",
+            "fr": "Température visée (°C)",
+            "de": "Solltemperatur (°C)",
+            "es": "Temperatura objetivo (°C)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "start_recirculation",
+      "label": {
+        "en": "Start recirculation",
+        "fr": "Lancer la recirculation",
+        "de": "Zirkulation starten",
+        "es": "Iniciar la recirculación"
+      },
+      "description": {
+        "en": "Run the recirculation pump so hot water reaches the taps faster.",
+        "fr": "Lance la pompe de recirculation pour avoir l'eau chaude plus vite aux robinets.",
+        "de": "Startet die Zirkulationspumpe, damit Warmwasser schneller an den Hähnen ankommt.",
+        "es": "Pone en marcha la bomba de recirculación para tener agua caliente antes en los grifos."
+      },
+      "timeout_seconds": 30,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Water heater",
+            "fr": "Chauffe-eau",
+            "de": "Warmwasserbereiter",
+            "es": "Calentador"
+          },
+          "required": true
+        },
+        {
+          "key": "duration",
+          "type": "number",
+          "label": {
+            "en": "Duration (min)",
+            "fr": "Durée (min)",
+            "de": "Dauer (Min.)",
+            "es": "Duración (min)"
+          },
+          "description": {
+            "en": "Empty: the duration set in the configuration.",
+            "fr": "Vide : la durée de la configuration.",
+            "de": "Leer: die in der Konfiguration eingestellte Dauer.",
+            "es": "Vacío: la duración de la configuración."
+          },
+          "required": false,
+          "min": 1,
+          "max": 60
+        }
+      ],
+      "outputs": [
+        {
+          "key": "duration",
+          "type": "number",
+          "label": {
+            "en": "Duration (min)",
+            "fr": "Durée (min)",
+            "de": "Dauer (Min.)",
+            "es": "Duración (min)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "stop_recirculation",
+      "label": {
+        "en": "Stop recirculation",
+        "fr": "Arrêter la recirculation",
+        "de": "Zirkulation stoppen",
+        "es": "Detener la recirculación"
+      },
+      "description": {
+        "en": "Stop the recirculation pump of a water heater.",
+        "fr": "Arrête la pompe de recirculation d'un chauffe-eau.",
+        "de": "Stoppt die Zirkulationspumpe eines Warmwasserbereiters.",
+        "es": "Detiene la bomba de recirculación de un calentador."
+      },
+      "timeout_seconds": 30,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Water heater",
+            "fr": "Chauffe-eau",
+            "de": "Warmwasserbereiter",
+            "es": "Calentador"
+          },
           "required": true
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "stopped",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Pump stopped",
+            "fr": "Pompe arrêtée",
+            "de": "Pumpe gestoppt",
+            "es": "Bomba detenida"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh_heaters",
+      "label": {
+        "en": "Refresh the water heaters",
+        "fr": "Actualiser les chauffe-eau",
+        "de": "Warmwasserbereiter aktualisieren",
+        "es": "Actualizar los calentadores"
+      },
+      "description": {
+        "en": "Read the Rinnai cloud now to get the latest states.",
+        "fr": "Lit le cloud Rinnai maintenant pour obtenir les derniers états.",
+        "de": "Liest jetzt die Rinnai-Cloud, um die neuesten Zustände zu erhalten.",
+        "es": "Lee la nube de Rinnai ahora para obtener los últimos estados."
+      },
+      "timeout_seconds": 60,
+      "outputs": [
+        {
+          "key": "heaters",
+          "type": "number",
+          "label": {
+            "en": "Water heaters found",
+            "fr": "Chauffe-eau trouvés",
+            "de": "Gefundene Geräte",
+            "es": "Calentadores encontrados"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "water_heaters",
+      "label": {
+        "en": "Water heaters",
+        "fr": "Chauffe-eau",
+        "de": "Warmwasserbereiter",
+        "es": "Calentadores"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Outlet temperature, heating state and recirculation shortcut of your heaters.",
+        "fr": "Température de sortie, état de chauffe et raccourci de recirculation de vos chauffe-eau.",
+        "de": "Auslauftemperatur, Heizstatus und Zirkulations-Shortcut Ihrer Geräte.",
+        "es": "Temperatura de salida, estado de calentamiento y atajo de recirculación de sus calentadores."
+      },
+      "icon": "droplet",
+      "action_timeout_seconds": 30
     }
-  ]
+  ],
+  "countries": ["US", "CA"]
 }
