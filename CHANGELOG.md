@@ -12,6 +12,18 @@ the notes of the version's GitHub Release.
 
 ### Added
 
-- First version of the Rinnai Control-R integration, created from the Gladys JavaScript template.
+- Rinnai Control-R integration, reproducing the Home Assistant one: sign in with the Rinnai app account (AWS Cognito SRP, cloud only) and find the account's water heaters automatically.
+- Water heater device: power, target temperature (38 to 60 °C), heating state, outlet temperature and, when a recirculation loop is wired, a recirculation switch.
+- Scene triggers _Heating started or stopped_ and _Descaling needed_, scene actions _Set the water temperature_, _Start recirculation_, _Stop recirculation_ and _Refresh the water heaters_, and the _Water heaters_ dashboard widget.
+- _Test the connection_ button, connection status and refresh interval in the configuration.
+- Manifest texts and documentation in English, French, German and Spanish; the manifest declares the cloud transport and the countries US and CA.
+
+### Changed
+
+- The Gladys integration SDK is at its latest version (`0.16.1`, already the one of the template).
+
+### Removed
+
+- The demonstration devices, scene trigger, action and widget, and the Open-Meteo example of the template.
 
 [Unreleased]: https://github.com/gboulvin/gladys-rinnai-control-r/commits/main

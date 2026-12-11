@@ -1,120 +1,159 @@
 // -----------------------------------------------------------------------------
-// Entry point of the Gladys external integration.
+// Entry point of the Rinnai Control-R integration.
 //
-// Role of this file: wire the SDK to the device catalog (src/devices/). It holds
-// NO hardware logic: all the control "work" lives in the device modules. This
-// file only:
+// SDK wiring only: the cloud client, the heaters and the commands live in
+// src/. This file:
 //   1. instantiates the SDK (connection, auth, reconnection: handled for you);
 //   2. registers the event handlers BEFORE connect();
-//   3. connects and publishes the discovered devices.
+//   3. connects, reads the config and publishes the heaters of the account.
 //
-// Environment variables provided by the Gladys supervisor to the container:
-//   - GLADYS_HOST_API_URL         (host API URL)
-//   - GLADYS_INTEGRATION_TOKEN    (integration-scoped JWT)
-//   - GLADYS_INTEGRATION_SELECTOR (integration identifier)
-// The SDK reads them automatically: `new GladysIntegration()` is enough.
+// The Gladys supervisor provides GLADYS_HOST_API_URL, GLADYS_INTEGRATION_TOKEN
+// and GLADYS_INTEGRATION_SELECTOR: `new GladysIntegration()` reads them.
 // -----------------------------------------------------------------------------
 
 import { GladysIntegration, logger } from '@gladysassistant/integration-sdk';
 import { normalizeConfig } from './src/config.js';
-import {
-  DEVICE_BLUEPRINTS,
-  buildDiscoveredDevices,
-  buildTransportEntries,
-  createPoller,
-  findBlueprintByDevice,
-  identifyDevice,
-} from './src/devices/index.js';
+import { createService } from './src/service.js';
+import { FEATURE, heaterIds } from './src/devices/waterHeater.js';
 import { SCENE_ACTIONS } from './src/scenes.js';
 import { WIDGETS, refreshWidgets } from './src/widgets.js';
 
 const gladys = new GladysIntegration();
+const service = createService();
+service.configure(normalizeConfig());
 
-// Current configuration (hot-reloaded via onConfigUpdated).
-let config = normalizeConfig();
+const NOT_CONFIGURED = {
+  en: 'Fill in your Rinnai account in the configuration.',
+  fr: 'Renseignez votre compte Rinnai dans la configuration.',
+  de: 'Tragen Sie Ihr Rinnai-Konto in der Konfiguration ein.',
+  es: 'Introduzca su cuenta Rinnai en la configuración.',
+};
+const SIGN_IN_REFUSED = {
+  en: 'Rinnai refused the e-mail or password.',
+  fr: "Rinnai a refusé l'e-mail ou le mot de passe.",
+  de: 'Rinnai hat E-Mail oder Passwort abgelehnt.',
+  es: 'Rinnai rechazó el correo o la contraseña.',
+};
+const CLOUD_UNREACHABLE = {
+  en: 'The Rinnai cloud cannot be reached, retrying.',
+  fr: 'Le cloud Rinnai est injoignable, nouvelle tentative en cours.',
+  de: 'Die Rinnai-Cloud ist nicht erreichbar, neuer Versuch läuft.',
+  es: 'No se puede acceder a la nube de Rinnai, reintentando.',
+};
 
-// Cleanup functions for the "push" subscriptions (e.g. the motion sensor).
-let pushCleanups = [];
+// Report the outcome of a cloud call as the connection status shown in the
+// Configuration screen (the container can be RUNNING while the account is not).
+async function reportStatus(error) {
+  if (!error) {
+    await gladys.setConnectionStatus(true);
+  } else if (!service.configured) {
+    await gladys.setConnectionStatus(false, NOT_CONFIGURED);
+  } else {
+    await gladys.setConnectionStatus(
+      false,
+      error.name === 'RinnaiAuthError' ? SIGN_IN_REFUSED : CLOUD_UNREACHABLE,
+    );
+  }
+}
+
+// Publish the heaters of the account (idempotent upsert by external_id).
+async function publishHeaters() {
+  if (!service.configured) {
+    await reportStatus(new Error('not configured'));
+    return;
+  }
+  try {
+    await gladys.publishDiscoveredDevices(await service.discover(gladys));
+    await reportStatus(null);
+  } catch (err) {
+    logger.error('Reading the Rinnai cloud failed', err);
+    await reportStatus(err).catch(() => {});
+  }
+  refreshWidgets(gladys);
+}
 
 // --- Discovery: Gladys asks for the list of devices --------------------------
 gladys.onScanRequest(async () => {
-  logger.info('onScanRequest -> publishing discovered devices');
-  await gladys.publishDiscoveredDevices(buildDiscoveredDevices(gladys, config));
+  logger.info('onScanRequest -> publishing the heaters');
+  await publishHeaters();
 });
 
 // --- Command: the user acts on a controllable feature ------------------------
 gladys.onSetValue(async (device, feature, value) => {
   logger.info(`onSetValue <- ${feature.external_id} = ${value}`);
-  const blueprint = findBlueprintByDevice(gladys, device);
-  if (!blueprint || typeof blueprint.onSetValue !== 'function') {
+  const heater = service.findHeater(gladys, device);
+  if (!heater) {
     // Throw: the SDK sends a success:false acknowledgement to Gladys.
-    throw new Error(`No command handler for ${device.external_id}`);
+    throw new Error(`Unknown water heater ${device.external_id}`);
   }
-  await blueprint.onSetValue(gladys, { device, feature, value, config });
-});
-
-// --- Camera: Gladys needs a FRESH image of a camera device -------------------
-// Triggered by the dashboard live view or a chat intent. The resolved
-// `image/jpg;base64,...` string (≤ 150 KB) is acked back to Gladys; the ack is
-// awaited under 15 s (not the usual 5 s), so a real capture fits.
-gladys.onGetImage(async (device) => {
-  logger.info(`onGetImage <- ${device.external_id}`);
-  const blueprint = findBlueprintByDevice(gladys, device);
-  if (!blueprint || typeof blueprint.onGetImage !== 'function') {
-    throw new Error(`No camera handler for ${device.external_id}`);
+  const ids = heaterIds(gladys, heater);
+  switch (feature.external_id) {
+    case ids.feature(FEATURE.POWER):
+      await service.setPower(gladys, heater.id, value === 1);
+      break;
+    case ids.feature(FEATURE.TARGET):
+      await service.setTemperature(gladys, heater.id, value);
+      break;
+    case ids.feature(FEATURE.RECIRCULATION):
+      if (value === 1) {
+        await service.startRecirculation(gladys, heater.id, service.config.recirculation_minutes);
+      } else {
+        await service.stopRecirculation(gladys, heater.id);
+      }
+      break;
+    default:
+      throw new Error(`Feature ${feature.external_id} is read-only`);
   }
-  return blueprint.onGetImage(gladys, { device, config });
+  refreshWidgets(gladys);
 });
 
 // --- Polling: Gladys asks to refresh a device --------------------------------
-// Gladys polls the devices published with a `poll_frequency` once a minute;
-// the poller reads them at the interval the user chose in the config.
-const pollDevice = createPoller();
-gladys.onPoll(async (device) => {
-  if (!(await pollDevice(gladys, device, config))) {
-    logger.debug(`onPoll skipped (not due) for ${device.external_id}`);
+// One cloud read serves every heater: see service.poll.
+gladys.onPoll(async () => {
+  try {
+    if (await service.poll(gladys)) {
+      await reportStatus(null);
+      refreshWidgets(gladys);
+    }
+  } catch (err) {
+    logger.error('Poll failed', err);
+    await reportStatus(err).catch(() => {});
+    throw err;
   }
 });
 
-// --- Manifest actions: buttons in the Configuration screen -------------------
-// Each action declared in the `actions` field of the manifest is registered
-// per key; the message resolved by the handler is displayed under the button
-// (the ack is awaited under the action's `timeout_seconds`, not the usual 5 s).
-for (const blueprint of DEVICE_BLUEPRINTS) {
-  for (const [actionKey, handler] of Object.entries(blueprint.actions ?? {})) {
-    gladys.onAction(actionKey, (fields) => handler(gladys, { fields, config }));
+// --- Manifest action: the "Test the connection" button -----------------------
+gladys.onAction('test_connection', async () => {
+  if (!service.configured) {
+    return NOT_CONFIGURED;
   }
-}
-
-// The `identify` action targets ONE device chosen by the user, so it is not
-// owned by a single blueprint. Its manifest field declares
-// `"source": "devices"` (SDK v0.7+): instead of static `options`, the
-// Configuration screen fills the select with the integration's own created
-// devices, and the handler receives the chosen external_id as a field value.
-gladys.onAction('identify', (fields) => {
-  logger.info(`Action identify <- ${fields.device}`);
-  return identifyDevice(gladys, fields.device, config);
+  try {
+    const count = await service.testConnection();
+    return {
+      en: `Connected: ${count} water heater(s) found.`,
+      fr: `Connecté : ${count} chauffe-eau trouvé(s).`,
+      de: `Verbunden: ${count} Warmwasserbereiter gefunden.`,
+      es: `Conectado: ${count} calentador(es) encontrado(s).`,
+    };
+  } catch (err) {
+    logger.error('Connection test failed', err);
+    return err.name === 'RinnaiAuthError' ? SIGN_IN_REFUSED : CLOUD_UNREACHABLE;
+  }
 });
 
-// --- Scene actions: operations a scene author placed in a scene -------------
-// Each action declared in the `scene_actions` field of the manifest is
-// registered per key (SDK v0.14+, Gladys 5.1+). The handler receives the
-// RESOLVED fields and returns the declared outputs (see src/scenes.js). Scene
-// TRIGGERS need no handler: the devices fire them with publishSceneEvent (see
-// src/devices/motionSensor.js).
+// --- Scene actions (Gladys 5.1+) ---------------------------------------------
+// Scene TRIGGERS need no handler: service.refresh fires them with
+// publishSceneEvent when a heater starts or stops heating (src/service.js).
 for (const [actionKey, handler] of Object.entries(SCENE_ACTIONS)) {
-  gladys.onSceneAction(actionKey, (fields) => handler(gladys, { fields, config }));
+  gladys.onSceneAction(actionKey, (fields) => handler(gladys, { fields, service }));
 }
 
-// --- Dashboard widgets -------------------------------------------------------
-// Each widget declared in the `widgets` field of the manifest is registered
-// per key (SDK v0.14+, Gladys 5.1+): Gladys pulls its content (ack awaited
-// under 15 s) and relays the taps on its `button` actions (see src/widgets.js).
+// --- Dashboard widgets (Gladys 5.1+) -----------------------------------------
 for (const [widgetKey, widget] of Object.entries(WIDGETS)) {
-  gladys.onWidgetGet(widgetKey, (request) => widget.get(gladys, { ...request, config }));
+  gladys.onWidgetGet(widgetKey, (request) => widget.get(gladys, { ...request, service }));
   if (typeof widget.action === 'function') {
     gladys.onWidgetAction(widgetKey, (actionKey, params, { settings }) =>
-      widget.action(gladys, { actionKey, params, settings, config }),
+      widget.action(gladys, { actionKey, params, settings, service }),
     );
   }
 }
@@ -122,97 +161,35 @@ for (const [widgetKey, widget] of Object.entries(WIDGETS)) {
 // --- Configuration updated by the user ---------------------------------------
 gladys.onConfigUpdated(async (newConfig) => {
   logger.info('onConfigUpdated -> new configuration received');
-  config = normalizeConfig(newConfig);
-  // Re-publish the devices: some properties (the temperature unit) depend on it.
-  // publishDiscoveredDevices is idempotent (upsert by external_id).
-  await gladys.publishDiscoveredDevices(buildDiscoveredDevices(gladys, config));
-  // The reserved GLADYS_PREFER_LOCAL key arrives here like any other key:
-  // re-route the dual-channel devices, then reflect the ACTUAL outcome.
-  await publishDeviceTransports();
-  // The dashboard widget shows config-derived values (plug connection,
-  // observed location): nudge it instead of waiting for its content TTL.
-  refreshWidgets(gladys);
+  service.configure(normalizeConfig(newConfig));
+  await publishHeaters();
 });
 
 // --- Connection lifecycle ----------------------------------------------------
-// The SDK itself logs the WebSocket lifecycle (connections, disconnections,
-// reconnection attempts) under the `gladys-sdk` name: no need to log it again
-// here, these handlers only run the integration's own (re)initialization.
 gladys.on('connected', async () => {
   try {
-    // 1) Fetch the config filled in by the user.
-    config = normalizeConfig(await gladys.getConfig());
-
-    // 2) (Re)publish all devices as soon as we are connected.
-    await gladys.publishDiscoveredDevices(buildDiscoveredDevices(gladys, config));
-
-    // 3) Publish the per-device transport badge (cloud/local, dual-channel
-    // devices only). Lightweight channel: on a live switch, call it again
-    // without re-publishing the devices.
-    await publishDeviceTransports();
-    // The widget's computed rows (plug connection, observed location) follow
-    // the config and the transports just re-published, and the nudges sent
-    // while the socket was down were dropped: re-sync open dashboards too.
-    refreshWidgets(gladys);
-
-    // 4) Start the real-time subscriptions ("push" sensors, camera snapshots).
-    stopPushSubscriptions();
-    pushCleanups = DEVICE_BLUEPRINTS.filter((bp) => typeof bp.startPush === 'function').map((bp) =>
-      bp.startPush(gladys, config),
-    );
-
-    // 5) Report the application-level status, shown in the Configuration
-    // screen. Distinct from the container state machine: an integration can
-    // be RUNNING and still disconnected from its third-party service.
-    await gladys.setConnectionStatus(true);
+    service.configure(normalizeConfig(await gladys.getConfig()));
+    await publishHeaters();
   } catch (err) {
     logger.error('Post-connection initialization failed', err);
     await gladys
       .setConnectionStatus(false, {
         en: 'Initialization failed, check the integration logs.',
         fr: "L'initialisation a échoué, consultez les logs de l'intégration.",
+        de: 'Initialisierung fehlgeschlagen, siehe Logs der Integration.',
+        es: 'La inicialización falló, consulte los registros de la integración.',
       })
       .catch(() => {});
   }
 });
 
-gladys.on('disconnected', () => {
-  stopPushSubscriptions();
-});
-
-// Publish the effective transport of every dual-channel device
-// ('local' | 'cloud' | 'unreachable'), rendered as a badge in the Gladys UI.
-// An entry can also flag a degraded state (`{ degraded: true, message }`,
-// SDK v0.7+): the badge keeps its transport color plus an orange dot, and the
-// tooltip shows the reason — see src/devices/plug.js.
-async function publishDeviceTransports() {
-  const entries = buildTransportEntries(gladys, config);
-  if (entries.length > 0) {
-    await gladys.publishTransports(entries);
-  }
-}
-
-function stopPushSubscriptions() {
-  for (const cleanup of pushCleanups) {
-    try {
-      cleanup?.();
-    } catch (err) {
-      logger.error('Push subscription cleanup failed', err);
-    }
-  }
-  pushCleanups = [];
-}
-
 // --- Graceful shutdown -------------------------------------------------------
-// The SDK stops the push subscriptions, disconnects cleanly and exits with
-// code 0 when the supervisor stops the container (SIGTERM/SIGINT).
 gladys.handleShutdown((signal) => {
   logger.info(`Received ${signal} -> graceful shutdown`);
-  stopPushSubscriptions();
 });
 
 // --- Startup -----------------------------------------------------------------
-logger.info('Starting the template integration...');
+logger.info('Starting the Rinnai Control-R integration...');
 gladys.connect().catch((err) => {
   logger.error('Initial connection failed', err);
   process.exit(1);

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 534" width="800" height="534">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b3261e"/>
+      <stop offset="1" stop-color="#6e1410"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ff7a18"/>
+      <stop offset="1" stop-color="#ffd54a"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="534" fill="url(#bg)"/>
+  <circle cx="650" cy="90" r="190" fill="#ffffff" opacity="0.05"/>
+  <circle cx="90" cy="470" r="150" fill="#ffffff" opacity="0.05"/>
+  <!-- Tankless heater: a wall unit with a flame and a water drop -->
+  <rect x="95" y="105" width="190" height="290" rx="26" fill="#f4f1ec"/>
+  <rect x="115" y="125" width="150" height="250" rx="16" fill="#e2ddd5"/>
+  <circle cx="190" cy="165" r="9" fill="#b3261e"/>
+  <path d="M190 215 C150 265 150 315 190 345 C230 315 230 265 190 215 Z" fill="url(#flame)"/>
+  <path d="M190 275 C176 295 178 318 190 330 C202 318 204 295 190 275 Z" fill="#fff3c4"/>
+  <rect x="140" y="395" width="16" height="45" fill="#cfc9bf"/>
+  <rect x="224" y="395" width="16" height="45" fill="#cfc9bf"/>
+  <path d="M148 440 q0 30 -30 30" fill="none" stroke="#f4f1ec" stroke-width="10" stroke-linecap="round"/>
+  <path d="M232 440 q0 30 30 30" fill="none" stroke="#f4f1ec" stroke-width="10" stroke-linecap="round"/>
+  <path transform="translate(375 40)" d="M345 360 C315 395 315 425 345 445 C375 425 375 395 345 360 Z" fill="#6ec6ff"/>
+  <!-- Name -->
+  <text x="330" y="215" font-family="DejaVu Sans, Arial, sans-serif" font-size="92" font-weight="700" fill="#ffffff">Rinnai</text>
+  <text x="330" y="305" font-family="DejaVu Sans, Arial, sans-serif" font-size="70" font-weight="700" fill="#ffd54a">Control-R</text>
+  <text x="332" y="365" font-family="DejaVu Sans, Arial, sans-serif" font-size="30" fill="#ffffff" opacity="0.9">Tankless water heaters</text>
+  <text x="332" y="405" font-family="DejaVu Sans, Arial, sans-serif" font-size="30" fill="#ffffff" opacity="0.9">for Gladys Assistant</text>
+</svg>
