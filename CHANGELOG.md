@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
 ### Added
 
 - Rinnai Control-R integration, reproducing the Home Assistant one: sign in with the Rinnai app account (AWS Cognito SRP, cloud only) and find the account's water heaters automatically.
@@ -26,4 +28,5 @@ the notes of the version's GitHub Release.
 
 - The demonstration devices, scene trigger, action and widget, and the Open-Meteo example of the template.
 
-[Unreleased]: https://github.com/gboulvin/gladys-rinnai-control-r/commits/main
+[Unreleased]: https://github.com/gboulvin/gladys-rinnai-control-r/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/gboulvin/gladys-rinnai-control-r/releases/tag/v1.1.0
